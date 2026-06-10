@@ -8,6 +8,16 @@ type Msg = { role: 'user' | 'assistant'; content: string };
 
 const WHATSAPP_NUMBER = '2290191134672';
 
+// Strip markdown characters (assistant should already send plain text, but belt & suspenders).
+const cleanText = (s: string) =>
+  s
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/__(.*?)__/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/(^|[\s(])\*(?!\s)([^*\n]+?)\*(?=[\s).,!?]|$)/g, '$1$2')
+    .replace(/^\s*\*\s+/gm, '• ');
+
 const ChatWidget = () => {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
@@ -15,14 +25,37 @@ const ChatWidget = () => {
   const [messages, setMessages] = useState<Msg[]>([
     {
       role: 'assistant',
-      content: "Hi there! 👋 Welcome to AMTECH-BJ. I'm your virtual receptionist — how can I help you today?",
+      content:
+        "Hi there 👋 Welcome to XTENOVA — your 24/7 digital growth partner.\n\nI can help you:\n- Discover our monthly packages (from 50,000 FCFA/month)\n- Get more customers online\n- Book a free consultation\n\nWhat brings you here today?",
     },
   ]);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const proactiveSent = useRef(false);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages, loading]);
+
+  // Proactively open the widget shortly after the visitor lands.
+  useEffect(() => {
+    if (proactiveSent.current) return;
+    const seen = sessionStorage.getItem('xtenova_chat_greeted');
+    if (seen) return;
+    const t = setTimeout(() => {
+      proactiveSent.current = true;
+      sessionStorage.setItem('xtenova_chat_greeted', '1');
+      setOpen(true);
+      setMessages((m) => [
+        ...m,
+        {
+          role: 'assistant',
+          content:
+            "Quick question — are you here to grow your business online, or just exploring what we do? Either way, I'm happy to help!",
+        },
+      ]);
+    }, 4000);
+    return () => clearTimeout(t);
+  }, []);
 
   const handleEscalation = (history: Msg[]) => {
     const transcript = history
@@ -96,13 +129,20 @@ const ChatWidget = () => {
       }
 
       if (assistantText.includes('[TRIGGER_ESCALATION]')) {
-        const cleaned = assistantText.replace('[TRIGGER_ESCALATION]', '').trim();
+        const cleaned = cleanText(assistantText.replace('[TRIGGER_ESCALATION]', '').trim());
         setMessages((m) => {
           const copy = [...m];
           copy[copy.length - 1] = { role: 'assistant', content: cleaned };
           return copy;
         });
         handleEscalation([...next, { role: 'assistant', content: cleaned }]);
+      } else if (assistantText) {
+        const cleaned = cleanText(assistantText);
+        setMessages((m) => {
+          const copy = [...m];
+          copy[copy.length - 1] = { role: 'assistant', content: cleaned };
+          return copy;
+        });
       }
     } catch (e) {
       toast.error('Network error. Please try again.');
@@ -148,7 +188,8 @@ const ChatWidget = () => {
                       : 'bg-background border'
                   }`}
                 >
-                  {m.content || (loading && i === messages.length - 1 ? '...' : '')}
+                  {(m.role === 'assistant' ? cleanText(m.content) : m.content) ||
+                    (loading && i === messages.length - 1 ? '...' : '')}
                 </div>
               </div>
             ))}
