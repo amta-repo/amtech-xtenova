@@ -3,8 +3,13 @@ import { MessageCircle, X, Send, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
+import { useLanguage } from '@/contexts/LanguageContext';
 
-type Msg = { role: 'user' | 'assistant'; content: string };
+type Msg = { role: 'user' | 'assistant'; content: string; local?: 'greeting' | 'engage' };
+const localCopy = {
+ en: { greeting: 'Hi there! Welcome to AMTECH-BJ / XTENOVA. Let’s turn your digital presence into business opportunities.\n\nI can explain our growth plans (from 70,000 FCFA/month), website projects, Google visibility and AI assistants. What would you like to achieve?', engage: 'What would make the biggest difference for your business: more inquiries, more direct bookings, or better local visibility?' },
+ fr: { greeting: 'Bonjour ! Bienvenue chez AMTECH-BJ / XTENOVA. Transformons votre présence digitale en opportunités.\n\nJe peux vous présenter nos formules (dès 70 000 FCFA/mois), sites web, visibilité Google et assistants IA. Quel objectif souhaitez-vous atteindre ?', engage: 'Qu’est-ce qui ferait la différence pour votre activité : plus de demandes, plus de réservations directes ou une meilleure visibilité locale ?' },
+};
 
 const WHATSAPP_NUMBER = '2290191134672';
 
@@ -19,14 +24,16 @@ const cleanText = (s: string) =>
     .replace(/^\s*\*\s+/gm, '• ');
 
 const ChatWidget = () => {
+  const { language } = useLanguage();
+  const fr = language === 'fr';
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [messages, setMessages] = useState<Msg[]>([
     {
       role: 'assistant',
-      content:
-        "Hi there 👋 Welcome to XTENOVA — your 24/7 digital growth partner.\n\nI can help you:\n- Discover our monthly packages (from 50,000 FCFA/month)\n- Get more customers online\n- Book a free consultation\n\nWhat brings you here today?",
+      local: 'greeting',
+      content: localCopy[language].greeting,
     },
   ]);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -49,12 +56,18 @@ const ChatWidget = () => {
         ...m,
         {
           role: 'assistant',
-          content:
-            "Quick question — are you here to grow your business online, or just exploring what we do? Either way, I'm happy to help!",
+          local: 'engage',
+          content: localCopy[language].engage,
         },
       ]);
     }, 4000);
     return () => clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    const show = () => setOpen(true);
+    window.addEventListener('open-amtech-chat', show);
+    return () => window.removeEventListener('open-amtech-chat', show);
   }, []);
 
   const handleEscalation = (history: Msg[]) => {
@@ -70,7 +83,7 @@ const ChatWidget = () => {
   const send = async () => {
     const text = input.trim();
     if (!text || loading) return;
-    const next = [...messages, { role: 'user' as const, content: text }];
+    const next = [...messages.map(m => m.local ? { ...m, content: localCopy[language][m.local] } : m), { role: 'user' as const, content: text }];
     setMessages(next);
     setInput('');
     setLoading(true);
@@ -83,13 +96,14 @@ const ChatWidget = () => {
           Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}`,
         },
         body: JSON.stringify({
+          language,
           messages: next.map((m) => ({ role: m.role, content: m.content })),
         }),
       });
 
       if (!res.ok || !res.body) {
         const err = await res.json().catch(() => ({ error: 'Something went wrong' }));
-        toast.error(err.error || 'Chat error');
+        toast.error(fr ? 'L’assistant est indisponible pour le moment. Réessayez ou contactez-nous sur WhatsApp.' : (err.error || 'Chat is unavailable. Please try again.'));
         setLoading(false);
         return;
       }
@@ -145,7 +159,7 @@ const ChatWidget = () => {
         });
       }
     } catch (e) {
-      toast.error('Network error. Please try again.');
+      toast.error(fr ? 'Erreur de connexion. Veuillez réessayer.' : 'Network error. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -156,7 +170,7 @@ const ChatWidget = () => {
       {!open && (
         <button
           onClick={() => setOpen(true)}
-          aria-label="Open chat assistant"
+          aria-label={fr ? 'Ouvrir l’assistant' : 'Open chat assistant'}
           className="fixed bottom-6 right-6 z-50 h-14 w-14 rounded-full bg-primary text-primary-foreground shadow-xl hover:scale-110 transition-transform flex items-center justify-center"
         >
           <MessageCircle className="h-6 w-6" />
@@ -168,9 +182,9 @@ const ChatWidget = () => {
           <div className="flex items-center justify-between px-4 py-3 bg-primary text-primary-foreground">
             <div>
               <div className="font-semibold text-sm">AMTECH-BJ Assistant</div>
-              <div className="text-xs opacity-80">Online · replies instantly</div>
+              <div className="text-xs opacity-80">{fr ? 'En ligne · À votre écoute' : 'Online · Here to help'}</div>
             </div>
-            <button onClick={() => setOpen(false)} aria-label="Close chat" className="p-1 hover:opacity-80">
+            <button onClick={() => setOpen(false)} aria-label={fr ? 'Fermer la conversation' : 'Close chat'} className="p-1 hover:opacity-80">
               <X className="h-5 w-5" />
             </button>
           </div>
@@ -188,7 +202,7 @@ const ChatWidget = () => {
                       : 'bg-background border'
                   }`}
                 >
-                  {(m.role === 'assistant' ? cleanText(m.content) : m.content) ||
+                  {(m.local ? localCopy[language][m.local] : m.role === 'assistant' ? cleanText(m.content.replace(/\[TRIGGER_ESCALATION\]?/g, '')) : m.content) ||
                     (loading && i === messages.length - 1 ? '...' : '')}
                 </div>
               </div>
@@ -212,11 +226,12 @@ const ChatWidget = () => {
             <Input
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Type your message..."
+              aria-label={fr ? 'Votre message' : 'Your message'}
+              placeholder={fr ? 'Écrivez votre message…' : 'Type your message…'}
               disabled={loading}
               autoFocus
             />
-            <Button type="submit" size="icon" disabled={loading || !input.trim()}>
+            <Button aria-label={fr ? 'Envoyer le message' : 'Send message'} type="submit" size="icon" disabled={loading || !input.trim()}>
               <Send className="h-4 w-4" />
             </Button>
           </form>
